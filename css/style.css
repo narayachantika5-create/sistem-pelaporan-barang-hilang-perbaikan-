@@ -560,9 +560,119 @@ img {
   color: var(--warning-text);
 }
 
+.badge-perlu_bukti {
+  background: var(--info-bg);
+  color: var(--info-text);
+}
+
 .badge-acc_reject {
   background: var(--danger-bg);
   color: var(--danger-text);
+}
+
+.report-card-expanded {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+}
+
+.report-card-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.claim-answers-box {
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.claim-answer-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px 16px;
+}
+
+.claim-answer-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.claim-answer-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.claim-answer-value {
+  font-size: 0.88rem;
+  color: var(--text);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.claim-evidence-photo {
+  margin-top: 6px;
+}
+
+.claim-evidence-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px 6px 6px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--info-text);
+}
+
+.claim-evidence-link:hover {
+  border-color: var(--border-strong);
+}
+
+.claim-evidence-link img {
+  width: 44px;
+  height: 44px;
+  object-fit: cover;
+  border-radius: 7px;
+}
+
+.claim-admin-note {
+  padding: 10px 14px;
+  border-radius: 10px;
+  font-size: 0.85rem;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  color: var(--text);
+}
+
+.claim-admin-note-perlu_bukti {
+  background: var(--info-bg);
+  border-color: #bae6fd;
+  color: var(--info-text);
+}
+
+.claim-admin-note-acc_reject {
+  background: var(--danger-bg);
+  border-color: #fecaca;
+  color: var(--danger-text);
+}
+
+.claim-admin-note-acc_terima {
+  background: var(--success-bg);
+  border-color: #bbf7d0;
+  color: var(--success-text);
 }
 
 .report-actions {
@@ -789,6 +899,63 @@ textarea.form-control {
   background: var(--pill-blue-hover);
 }
 
+.modal-box.modal-form {
+  max-width: 560px;
+  max-height: 90vh;
+  overflow-y: auto;
+  text-align: left;
+  padding: 26px 28px;
+}
+
+.modal-box.modal-form .modal-desc {
+  margin-bottom: 16px;
+}
+
+.modal-box.modal-form .modal-actions {
+  justify-content: flex-end;
+  margin-top: 8px;
+}
+
+.modal-box.modal-form .form-group {
+  margin-bottom: 12px;
+}
+
+.modal-box.modal-form .form-group label {
+  color: #e2e8f0;
+  font-size: 0.82rem;
+}
+
+.modal-box.modal-form .form-control-sm {
+  min-height: 76px;
+}
+
+.modal-box.modal-form .upload-box {
+  background: var(--shell-dark-hover);
+  border-color: #363942;
+  color: #e2e8f0;
+  padding: 12px;
+}
+
+.modal-box.modal-form .form-hint {
+  color: #a1a6b3;
+}
+
+.form-row-2 {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px;
+}
+
+.modal-feedback {
+  background: rgba(207, 224, 255, 0.14);
+  border: 1px solid rgba(207, 224, 255, 0.35);
+  color: #e2e8f0;
+  border-radius: 12px;
+  padding: 10px 12px;
+  font-size: 0.84rem;
+  margin-bottom: 14px;
+}
+
 /* ============================================================================
    Empty / Loading State & Toast
    ============================================================================ */
@@ -872,9 +1039,15 @@ textarea.form-control {
     border-radius: 22px 22px 0 0;
   }
 
-  .report-card {
+  .report-card,
+  .report-card-main {
     flex-direction: column;
     align-items: stretch;
+  }
+
+  .form-row-2,
+  .claim-answer-grid {
+    grid-template-columns: 1fr;
   }
 
   .report-actions {

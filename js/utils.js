@@ -26,9 +26,23 @@ export function formatStatusLaporan(status) {
 
 export function formatStatusClaim(status) {
   if (status === 'menunggu_acc') return 'Menunggu ACC';
+  if (status === 'perlu_bukti') return 'Perlu Bukti Tambahan';
   if (status === 'acc_terima') return 'Diterima (ACC)';
   if (status === 'acc_reject') return 'Ditolak';
   return escapeHTML(status);
+}
+
+export function formatDateTime(isoString) {
+  if (!isoString) return '-';
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) return '-';
+  return date.toLocaleString('id-ID', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit'
+  });
 }
 
 export function getPlaceholderSvg(large = false) {

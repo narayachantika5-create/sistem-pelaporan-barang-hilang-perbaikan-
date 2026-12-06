@@ -5,18 +5,29 @@ import {
   formatJenisLaporan,
   formatStatusLaporan,
   formatStatusClaim,
+  formatDateTime,
   renderImageOrPlaceholder,
   showToast,
   setButtonLoading
 } from './utils.js';
+import {
+  CLAIM_FIELDS,
+  renderClaimAnswersHtml,
+  createClaimFormController,
+  createAdminDecisionController,
+  createDeleteLaporanController
+} from './claimHelpers.js';
 
 let currentProfile = null;
 let activeTab = 'daftar';
 let activeFilter = 'all';
 let searchQuery = '';
 let cachedLaporan = [];
-let userClaimedIds = new Set();
-let pendingClaimTarget = null;
+let userLatestClaimsMap = new Map();
+let pendingClaimCounts = new Map();
+let claimFormController = null;
+let adminDecisionController = null;
+let deleteLaporanController = null;
 
 const navUserAvatar = document.getElementById('nav-user-avatar');
 const navUserName = document.getElementById('nav-user-name');
@@ -36,9 +47,8 @@ const searchInput = document.getElementById('search-input');
 const contentArea = document.getElementById('content-area');
 
 const claimModal = document.getElementById('claim-modal');
-const claimModalDesc = document.getElementById('claim-modal-desc');
-const modalCancelBtn = document.getElementById('modal-cancel-btn');
-const modalConfirmBtn = document.getElementById('modal-confirm-btn');
+const adminDecisionModal = document.getElementById('admin-decision-modal');
+const deleteLaporanModal = document.getElementById('delete-laporan-modal');
 
 async function init() {
   const auth = await requireAuth();
@@ -50,6 +60,28 @@ async function init() {
   if (navUserAvatar) {
     navUserAvatar.textContent = (currentProfile.nama || 'U').trim().charAt(0).toUpperCase();
   }
+
+  claimFormController = createClaimFormController({
+    modalEl: claimModal,
+    getProfile: () => currentProfile,
+    onSuccess: async () => {
+      await loadActiveTab();
+    }
+  });
+
+  adminDecisionController = createAdminDecisionController({
+    modalEl: adminDecisionModal,
+    onSuccess: async () => {
+      await fetchRiwayatClaim();
+    }
+  });
+
+  deleteLaporanController = createDeleteLaporanController({
+    modalEl: deleteLaporanModal,
+    onSuccess: async () => {
+      await fetchDaftarLaporan();
+    }
+  });
 
   const params = new URLSearchParams(window.location.search);
   if (params.get('tab') === 'riwayat') {
@@ -85,12 +117,6 @@ function bindEvents() {
     searchQuery = e.target.value.trim().toLowerCase();
     renderDaftarLaporan();
   });
-
-  modalCancelBtn.addEventListener('click', closeClaimModal);
-  claimModal.addEventListener('click', (e) => {
-    if (e.target === claimModal) closeClaimModal();
-  });
-  modalConfirmBtn.addEventListener('click', handleConfirmClaim);
 }
 
 function syncTabUI() {
@@ -101,6 +127,10 @@ function syncTabUI() {
   if (statsGrid) statsGrid.style.display = activeTab === 'daftar' ? 'grid' : 'none';
   if (pageHeading) {
     pageHeading.textContent = activeTab === 'daftar' ? 'Overview' : 'Riwayat Claim';
+  }
+  const nextUrl = activeTab === 'riwayat' ? 'beranda.html?tab=riwayat' : 'beranda.html';
+  if (window.location.pathname.endsWith('beranda.html')) {
+    window.history.replaceState(null, '', nextUrl);
   }
 }
 
@@ -125,6 +155,7 @@ async function fetchDaftarLaporan() {
       barang:id_barang ( id, nama_barang, jenis, lokasi, deskripsi, foto ),
       pelapor:id_pelapor ( nim, nama, username )
     `)
+    .is('deleted_at', null)
     .order('created_at', { ascending: false });
 
   if (error) {
@@ -138,13 +169,38 @@ async function fetchDaftarLaporan() {
   if (currentProfile.tipe_user === 'reguler') {
     const { data: myClaims } = await supabase
       .from('claim')
-      .select('id_laporan')
-      .eq('id_claim', currentProfile.nim);
+      .select(CLAIM_FIELDS)
+      .eq('id_claim', currentProfile.nim)
+      .order('created_at', { ascending: false });
 
-    userClaimedIds = new Set((myClaims || []).map((c) => c.id_laporan));
+    userLatestClaimsMap = new Map();
+    (myClaims || []).forEach((c) => {
+      if (!userLatestClaimsMap.has(c.id_laporan)) {
+        userLatestClaimsMap.set(c.id_laporan, c);
+      }
+    });
+  } else {
+    const { data: pendingClaims } = await supabase
+      .from('claim')
+      .select('id_laporan')
+      .eq('status', 'menunggu_acc');
+
+    pendingClaimCounts = new Map();
+    (pendingClaims || []).forEach((c) => {
+      pendingClaimCounts.set(c.id_laporan, (pendingClaimCounts.get(c.id_laporan) || 0) + 1);
+    });
+    updateAdminRiwayatTabLabel((pendingClaims || []).length);
   }
 
   renderDaftarLaporan();
+}
+
+function updateAdminRiwayatTabLabel(pendingTotal) {
+  const topRiwayatBtn = document.querySelector('.topbar .tab-btn[data-tab="riwayat"]');
+  if (topRiwayatBtn) {
+    topRiwayatBtn.textContent =
+      pendingTotal > 0 ? `Riwayat Claim (${pendingTotal})` : 'Riwayat Claim';
+  }
 }
 
 function updateStats(list) {
@@ -153,6 +209,28 @@ function updateStats(list) {
   statMenemukan.textContent = String(list.filter((i) => i.jenis_laporan === 'menemukan').length);
   statKehilangan.textContent = String(list.filter((i) => i.jenis_laporan === 'kehilangan').length);
   statBelum.textContent = String(list.filter((i) => i.status === 'belum_diclaim').length);
+}
+
+function buildStudentClaimButton(item, isOwnReport, latestClaim) {
+  if (isOwnReport) {
+    return `<button type="button" class="btn btn-outline btn-sm" disabled>Laporan Anda</button>`;
+  }
+  if (item.status === 'diclaim') {
+    return `<button type="button" class="btn btn-outline btn-sm" disabled>Sudah Diclaim</button>`;
+  }
+  if (!latestClaim) {
+    return `<button type="button" class="btn btn-primary btn-sm btn-open-claim" data-id="${escapeHTML(item.id)}">Claim</button>`;
+  }
+  if (latestClaim.status === 'menunggu_acc') {
+    return `<button type="button" class="btn btn-outline btn-sm" disabled>Menunggu ACC</button>`;
+  }
+  if (latestClaim.status === 'perlu_bukti') {
+    return `<button type="button" class="btn btn-accent btn-sm btn-update-bukti" data-id="${escapeHTML(item.id)}">Lengkapi Bukti</button>`;
+  }
+  if (latestClaim.status === 'acc_reject') {
+    return `<button type="button" class="btn btn-primary btn-sm btn-resubmit-claim" data-id="${escapeHTML(item.id)}">Ajukan Kembali</button>`;
+  }
+  return `<button type="button" class="btn btn-outline btn-sm" disabled>Sudah Diclaim</button>`;
 }
 
 function renderDaftarLaporan() {
@@ -188,25 +266,19 @@ function renderDaftarLaporan() {
       const namaBarang = item.barang?.nama_barang || 'Tanpa Nama';
       const namaPelapor = item.pelapor?.nama || item.id_pelapor;
       const isOwnReport = item.id_pelapor === currentProfile.nim;
-      const alreadyClaimedByMe = userClaimedIds.has(item.id);
-      const canClaim =
-        !isAdmin &&
-        item.status === 'belum_diclaim' &&
-        !isOwnReport &&
-        !alreadyClaimedByMe;
-
+      const latestClaim = userLatestClaimsMap.get(item.id);
       const statusBadgeClass = item.status === 'diclaim' ? 'badge-diclaim' : 'badge-belum';
+      const pendingCount = isAdmin ? pendingClaimCounts.get(item.id) || 0 : 0;
 
       let claimBtnHtml = '';
       if (!isAdmin) {
-        if (canClaim) {
-          claimBtnHtml = `<button type="button" class="btn btn-primary btn-sm btn-open-claim" data-id="${escapeHTML(item.id)}">Claim</button>`;
-        } else if (alreadyClaimedByMe) {
-          claimBtnHtml = `<button type="button" class="btn btn-outline btn-sm" disabled>Sudah Diajukan</button>`;
-        } else if (isOwnReport) {
-          claimBtnHtml = `<button type="button" class="btn btn-outline btn-sm" disabled>Laporan Anda</button>`;
-        } else {
-          claimBtnHtml = `<button type="button" class="btn btn-outline btn-sm" disabled>Sudah Diclaim</button>`;
+        claimBtnHtml = buildStudentClaimButton(item, isOwnReport, latestClaim);
+      } else {
+        if (pendingCount > 0) {
+          claimBtnHtml += `<button type="button" class="btn btn-accent btn-sm btn-goto-riwayat">Tinjau Claim (${pendingCount})</button>`;
+        }
+        if (item.status === 'diclaim') {
+          claimBtnHtml += `<button type="button" class="btn btn-secondary btn-sm btn-delete-laporan" data-id="${escapeHTML(item.id)}">Hapus</button>`;
         }
       }
 
@@ -222,6 +294,21 @@ function renderDaftarLaporan() {
               <div class="badge-row">
                 <span class="badge badge-${escapeHTML(item.jenis_laporan)}">${formatJenisLaporan(item.jenis_laporan)}</span>
                 <span class="badge ${statusBadgeClass}">${formatStatusLaporan(item.status)}</span>
+                ${
+                  !isAdmin && latestClaim && latestClaim.status === 'perlu_bukti'
+                    ? `<span class="badge badge-perlu_bukti">Perlu Bukti Tambahan</span>`
+                    : ''
+                }
+                ${
+                  !isAdmin && latestClaim && latestClaim.status === 'acc_reject' && item.status === 'belum_diclaim'
+                    ? `<span class="badge badge-acc_reject">Klaim Sebelumnya Ditolak</span>`
+                    : ''
+                }
+                ${
+                  pendingCount > 0
+                    ? `<span class="badge badge-menunggu_acc">${pendingCount} Menunggu ACC</span>`
+                    : ''
+                }
               </div>
             </div>
           </div>
@@ -237,7 +324,47 @@ function renderDaftarLaporan() {
   contentArea.querySelectorAll('.btn-open-claim').forEach((btn) => {
     btn.addEventListener('click', () => {
       const target = cachedLaporan.find((l) => l.id === btn.dataset.id);
-      if (target) openClaimModal(target);
+      if (target) claimFormController.open({ laporan: target, mode: 'create' });
+    });
+  });
+
+  contentArea.querySelectorAll('.btn-update-bukti').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const target = cachedLaporan.find((l) => l.id === btn.dataset.id);
+      const existingClaim = userLatestClaimsMap.get(btn.dataset.id);
+      if (target && existingClaim) {
+        claimFormController.open({ laporan: target, mode: 'update_bukti', existingClaim });
+      }
+    });
+  });
+
+  contentArea.querySelectorAll('.btn-resubmit-claim').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const target = cachedLaporan.find((l) => l.id === btn.dataset.id);
+      const existingClaim = userLatestClaimsMap.get(btn.dataset.id);
+      if (target) {
+        claimFormController.open({ laporan: target, mode: 'resubmit', existingClaim });
+      }
+    });
+  });
+
+  contentArea.querySelectorAll('.btn-goto-riwayat').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      activeTab = 'riwayat';
+      syncTabUI();
+      await loadActiveTab();
+    });
+  });
+
+  contentArea.querySelectorAll('.btn-delete-laporan').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const target = cachedLaporan.find((l) => l.id === btn.dataset.id);
+      if (target) {
+        deleteLaporanController.open({
+          laporanId: target.id,
+          itemName: target.barang?.nama_barang || 'Tanpa Nama'
+        });
+      }
     });
   });
 }
@@ -248,12 +375,7 @@ async function fetchRiwayatClaim() {
   let query = supabase
     .from('claim')
     .select(`
-      id,
-      id_laporan,
-      id_claim,
-      jenis_claim,
-      status,
-      created_at,
+      ${CLAIM_FIELDS},
       claimer:id_claim ( nim, nama, username ),
       laporan:id_laporan (
         id,
@@ -276,6 +398,10 @@ async function fetchRiwayatClaim() {
   }
 
   const claims = data || [];
+  if (isAdmin) {
+    const pendingTotal = claims.filter((c) => c.status === 'menunggu_acc').length;
+    updateAdminRiwayatTabLabel(pendingTotal);
+  }
   if (claims.length === 0) {
     contentArea.innerHTML = '<div class="state-box">Belum ada data riwayat claim.</div>';
     return;
@@ -289,34 +415,62 @@ async function fetchRiwayatClaim() {
 }
 
 function renderUserRiwayat(claims) {
+  const latestByLaporan = new Map();
+  claims.forEach((c) => {
+    if (!latestByLaporan.has(c.id_laporan)) {
+      latestByLaporan.set(c.id_laporan, c);
+    }
+  });
+
   contentArea.innerHTML = claims
     .map((c) => {
       const barang = c.laporan?.barang;
       const namaBarang = barang?.nama_barang || 'Tanpa Nama';
       const isPending = c.status === 'menunggu_acc';
+      const isNeedEvidence = c.status === 'perlu_bukti';
+      const isLatestForReport = latestByLaporan.get(c.id_laporan)?.id === c.id;
+      const canResubmit =
+        isLatestForReport &&
+        c.status === 'acc_reject' &&
+        c.laporan?.status === 'belum_diclaim';
 
       return `
-        <article class="report-card">
-          <div class="report-card-left">
-            <div class="thumb-box">
-              ${renderImageOrPlaceholder(barang?.foto, namaBarang, false)}
-            </div>
-            <div class="report-info">
-              <div class="report-name">${escapeHTML(namaBarang)}</div>
-              <div class="report-meta">Jenis Claim: ${escapeHTML(c.jenis_claim)}</div>
-              <div class="badge-row">
-                <span class="badge badge-${escapeHTML(c.status)}">${formatStatusClaim(c.status)}</span>
+        <article class="report-card report-card-expanded">
+          <div class="report-card-main">
+            <div class="report-card-left">
+              <div class="thumb-box">
+                ${renderImageOrPlaceholder(barang?.foto, namaBarang, false)}
+              </div>
+              <div class="report-info">
+                <div class="report-name">${escapeHTML(namaBarang)}</div>
+                <div class="report-meta">
+                  Jenis Claim: ${escapeHTML(c.jenis_claim)} &bull; Diajukan: ${escapeHTML(formatDateTime(c.created_at))}
+                </div>
+                <div class="badge-row">
+                  <span class="badge badge-${escapeHTML(c.status)}">${formatStatusClaim(c.status)}</span>
+                </div>
               </div>
             </div>
+            <div class="report-actions">
+              <a href="detail-laporan.html?id=${encodeURIComponent(c.id_laporan)}" class="btn btn-primary btn-sm">Detail</a>
+              ${
+                isNeedEvidence
+                  ? `<button type="button" class="btn btn-accent btn-sm btn-riwayat-update-bukti" data-id="${escapeHTML(c.id)}">Lengkapi Bukti</button>`
+                  : ''
+              }
+              ${
+                canResubmit
+                  ? `<button type="button" class="btn btn-accent btn-sm btn-riwayat-resubmit" data-id="${escapeHTML(c.id)}">Ajukan Kembali</button>`
+                  : ''
+              }
+              ${
+                isPending || isNeedEvidence
+                  ? `<button type="button" class="btn btn-outline btn-sm btn-cancel-claim" data-id="${escapeHTML(c.id)}">Batal</button>`
+                  : ''
+              }
+            </div>
           </div>
-          <div class="report-actions">
-            <a href="detail-laporan.html?id=${encodeURIComponent(c.id_laporan)}" class="btn btn-primary btn-sm">Detail</a>
-            ${
-              isPending
-                ? `<button type="button" class="btn btn-outline btn-sm btn-cancel-claim" data-id="${escapeHTML(c.id)}">Batal</button>`
-                : ''
-            }
-          </div>
+          ${renderClaimAnswersHtml(c)}
         </article>
       `;
     })
@@ -324,6 +478,32 @@ function renderUserRiwayat(claims) {
 
   contentArea.querySelectorAll('.btn-cancel-claim').forEach((btn) => {
     btn.addEventListener('click', () => handleCancelClaim(btn.dataset.id, btn));
+  });
+
+  contentArea.querySelectorAll('.btn-riwayat-update-bukti').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const claim = claims.find((item) => item.id === btn.dataset.id);
+      if (claim?.laporan) {
+        claimFormController.open({
+          laporan: claim.laporan,
+          mode: 'update_bukti',
+          existingClaim: claim
+        });
+      }
+    });
+  });
+
+  contentArea.querySelectorAll('.btn-riwayat-resubmit').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const claim = claims.find((item) => item.id === btn.dataset.id);
+      if (claim?.laporan) {
+        claimFormController.open({
+          laporan: claim.laporan,
+          mode: 'resubmit',
+          existingClaim: claim
+        });
+      }
+    });
   });
 }
 
@@ -333,82 +513,57 @@ function renderAdminRiwayat(claims) {
       const barang = c.laporan?.barang;
       const namaBarang = barang?.nama_barang || 'Tanpa Nama';
       const namaClaimer = c.claimer?.nama || c.id_claim;
-      const isPending = c.status === 'menunggu_acc';
+      const usernameClaimer = c.claimer?.username ? `@${c.claimer.username}` : '';
+      const canVerify = c.status === 'menunggu_acc' || c.status === 'perlu_bukti';
 
       return `
-        <article class="report-card">
-          <div class="report-card-left">
-            <div class="thumb-box">
-              ${renderImageOrPlaceholder(barang?.foto, namaBarang, false)}
-            </div>
-            <div class="report-info">
-              <div class="report-name">${escapeHTML(namaBarang)}</div>
-              <div class="report-meta">Pengklaim: ${escapeHTML(namaClaimer)} (${escapeHTML(c.id_claim)})</div>
-              <div class="badge-row">
-                <span class="badge badge-${escapeHTML(c.status)}">${formatStatusClaim(c.status)}</span>
-                <a href="detail-laporan.html?id=${encodeURIComponent(c.id_laporan)}" class="form-hint" style="margin-top:0;">Lihat Detail Laporan</a>
+        <article class="report-card report-card-expanded">
+          <div class="report-card-main">
+            <div class="report-card-left">
+              <div class="thumb-box">
+                ${renderImageOrPlaceholder(barang?.foto, namaBarang, false)}
+              </div>
+              <div class="report-info">
+                <div class="report-name">${escapeHTML(namaBarang)}</div>
+                <div class="report-meta">
+                  Pengklaim: <strong>${escapeHTML(namaClaimer)}</strong> (${escapeHTML(c.id_claim)})${usernameClaimer ? ` &bull; ${escapeHTML(usernameClaimer)}` : ''} &bull; ${escapeHTML(formatDateTime(c.created_at))}
+                </div>
+                <div class="badge-row">
+                  <span class="badge badge-${escapeHTML(c.status)}">${formatStatusClaim(c.status)}</span>
+                  <a href="detail-laporan.html?id=${encodeURIComponent(c.id_laporan)}" class="form-hint" style="margin-top:0;">Lihat Detail Laporan</a>
+                </div>
               </div>
             </div>
+            <div class="report-actions">
+              ${
+                canVerify
+                  ? `
+                    <button type="button" class="btn btn-primary btn-sm btn-admin-acc" data-id="${escapeHTML(c.id)}" data-decision="acc_terima">Setuju</button>
+                    <button type="button" class="btn btn-accent btn-sm btn-admin-acc" data-id="${escapeHTML(c.id)}" data-decision="perlu_bukti">Minta Bukti</button>
+                    <button type="button" class="btn btn-secondary btn-sm btn-admin-acc" data-id="${escapeHTML(c.id)}" data-decision="acc_reject">Tidak Setuju</button>
+                  `
+                  : `<a href="detail-laporan.html?id=${encodeURIComponent(c.id_laporan)}" class="btn btn-outline btn-sm">Detail</a>`
+              }
+            </div>
           </div>
-          <div class="report-actions">
-            ${
-              isPending
-                ? `
-                  <button type="button" class="btn btn-primary btn-sm btn-admin-acc" data-id="${escapeHTML(c.id)}" data-decision="acc_terima">Setuju</button>
-                  <button type="button" class="btn btn-secondary btn-sm btn-admin-acc" data-id="${escapeHTML(c.id)}" data-decision="acc_reject">Tidak Setuju</button>
-                `
-                : `<a href="detail-laporan.html?id=${encodeURIComponent(c.id_laporan)}" class="btn btn-outline btn-sm">Detail</a>`
-            }
-          </div>
+          ${renderClaimAnswersHtml(c)}
         </article>
       `;
     })
     .join('');
 
   contentArea.querySelectorAll('.btn-admin-acc').forEach((btn) => {
-    btn.addEventListener('click', () =>
-      handleAdminDecision(btn.dataset.id, btn.dataset.decision, btn)
-    );
-  });
-}
-
-function openClaimModal(laporan) {
-  pendingClaimTarget = laporan;
-  const namaBarang = laporan.barang?.nama_barang || 'barang ini';
-  claimModalDesc.textContent = `Anda akan mengajukan claim untuk "${namaBarang}".`;
-  claimModal.classList.add('open');
-}
-
-function closeClaimModal() {
-  pendingClaimTarget = null;
-  claimModal.classList.remove('open');
-}
-
-async function handleConfirmClaim() {
-  if (!pendingClaimTarget) return;
-
-  const jenisClaim =
-    pendingClaimTarget.jenis_laporan === 'menemukan' ? 'kehilangan' : 'menemukan';
-
-  setButtonLoading(modalConfirmBtn, true, 'Mengirim...');
-  try {
-    const { error } = await supabase.from('claim').insert({
-      id_laporan: pendingClaimTarget.id,
-      id_claim: currentProfile.nim,
-      jenis_claim: jenisClaim,
-      status: 'menunggu_acc'
+    btn.addEventListener('click', () => {
+      const claim = claims.find((item) => item.id === btn.dataset.id);
+      if (!claim) return;
+      adminDecisionController.open({
+        claimId: claim.id,
+        decision: btn.dataset.decision,
+        claimerName: `${claim.claimer?.nama || claim.id_claim} (${claim.id_claim})`,
+        itemName: claim.laporan?.barang?.nama_barang || 'barang ini'
+      });
     });
-
-    if (error) throw error;
-
-    showToast('Claim berhasil dikirim dan menunggu persetujuan admin.', 'success');
-    closeClaimModal();
-    await fetchDaftarLaporan();
-  } catch (err) {
-    showToast(err.message || 'Gagal mengajukan claim.', 'error');
-  } finally {
-    setButtonLoading(modalConfirmBtn, false);
-  }
+  });
 }
 
 async function handleCancelClaim(claimId, button) {
@@ -421,28 +576,6 @@ async function handleCancelClaim(claimId, button) {
     await fetchRiwayatClaim();
   } catch (err) {
     showToast(err.message || 'Gagal membatalkan claim.', 'error');
-    setButtonLoading(button, false);
-  }
-}
-
-async function handleAdminDecision(claimId, decision, button) {
-  setButtonLoading(button, true, 'Memproses...');
-  try {
-    const { error } = await supabase.rpc('proses_claim_admin', {
-      p_claim_id: claimId,
-      p_keputusan: decision
-    });
-
-    if (error) throw error;
-
-    const msg =
-      decision === 'acc_terima'
-        ? 'Claim disetujui. Status laporan berubah menjadi diclaim.'
-        : 'Claim telah ditolak.';
-    showToast(msg, 'success');
-    await fetchRiwayatClaim();
-  } catch (err) {
-    showToast(err.message || 'Gagal memproses keputusan admin.', 'error');
     setButtonLoading(button, false);
   }
 }

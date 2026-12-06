@@ -68,6 +68,9 @@
           <button type="button" id="detail-claim-btn" class="btn btn-primary" style="display: none;">
             Buat Claim
           </button>
+          <button type="button" id="detail-delete-btn" class="btn btn-secondary" style="display: none;">
+            Hapus
+          </button>
           <button type="button" id="logout-btn" class="btn btn-outline">Logout</button>
         </div>
       </header>
@@ -75,17 +78,127 @@
       <section id="detail-container" class="detail-card" aria-live="polite">
         <div class="state-box">Memuat detail laporan...</div>
       </section>
+
+      <section id="user-claim-section" class="detail-card" style="display: none; margin-top: 20px;" aria-live="polite"></section>
+
+      <section id="admin-claims-section" class="detail-card" style="display: none; margin-top: 20px;" aria-live="polite"></section>
     </main>
   </div>
 
-  <!-- Modal Konfirmasi Claim -->
+  <!-- Modal Formulir Pengajuan Claim -->
   <div id="claim-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="claim-modal-title">
-    <div class="modal-box">
-      <h2 id="claim-modal-title" class="modal-title">Apakah kamu mau mengclaim?</h2>
+    <div class="modal-box modal-form">
+      <h2 id="claim-modal-title" class="modal-title">Formulir Pengajuan Klaim</h2>
       <p id="claim-modal-desc" class="modal-desc"></p>
+      <div id="claim-admin-feedback" class="modal-feedback" style="display: none;"></div>
+
+      <form id="claim-form" novalidate>
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="claim-merek-tipe">Merek dan Tipe Barang</label>
+            <input
+              type="text"
+              id="claim-merek-tipe"
+              class="form-control"
+              placeholder="Contoh: Samsung Galaxy A54 / Eiger 20L"
+              required
+            />
+          </div>
+
+          <div class="form-group">
+            <label for="claim-warna">Warna</label>
+            <input
+              type="text"
+              id="claim-warna"
+              class="form-control"
+              placeholder="Contoh: Hitam Doff / Biru Navy"
+              required
+            />
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="claim-ciri-khusus">Ciri Khusus</label>
+          <textarea
+            id="claim-ciri-khusus"
+            class="form-control form-control-sm"
+            placeholder="Contoh: Ada stiker di bagian belakang, goresan di pojok kanan, gantungan kunci..."
+            required
+          ></textarea>
+        </div>
+
+        <div class="form-group">
+          <label for="claim-kronologi">Kronologi Kehilangan</label>
+          <textarea
+            id="claim-kronologi"
+            class="form-control form-control-sm"
+            placeholder="Ceritakan kapan, di mana terakhir terlihat, dan bagaimana barang hilang..."
+            required
+          ></textarea>
+        </div>
+
+        <div class="form-group">
+          <label for="claim-bukti-pendukung">Bukti Pendukung (Opsional)</label>
+          <textarea
+            id="claim-bukti-pendukung"
+            class="form-control form-control-sm"
+            placeholder="Tuliskan bukti tambahan jika ada (misal: nomor seri/IMEI, isi di dalam barang, atau keterangan kontak)"
+          ></textarea>
+        </div>
+
+        <div class="form-group">
+          <label for="claim-foto-bukti">Foto Bukti Pendukung (Opsional)</label>
+          <div class="upload-box">
+            <input
+              type="file"
+              id="claim-foto-bukti"
+              accept="image/jpeg,image/png,image/webp"
+            />
+            <p id="claim-foto-hint" class="form-hint">Opsional. Format JPG, PNG, atau WebP (maksimal 2 MB).</p>
+            <img id="claim-foto-preview" class="preview-img" alt="Preview foto bukti pendukung" style="display: none;" />
+          </div>
+        </div>
+
+        <div class="modal-actions">
+          <button type="button" id="modal-cancel-btn" class="btn btn-secondary btn-sm">Batal</button>
+          <button type="submit" id="modal-confirm-btn" class="btn btn-primary btn-sm">Kirim Klaim</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal Keputusan Verifikasi Admin -->
+  <div id="admin-decision-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="admin-decision-title">
+    <div class="modal-box modal-form">
+      <h2 id="admin-decision-title" class="modal-title">Verifikasi Klaim</h2>
+      <p id="admin-decision-desc" class="modal-desc"></p>
+
+      <form id="admin-decision-form" novalidate>
+        <div class="form-group">
+          <label id="admin-decision-note-label" for="admin-decision-note">Catatan Admin</label>
+          <textarea
+            id="admin-decision-note"
+            class="form-control form-control-sm"
+            placeholder="Tuliskan catatan untuk mahasiswa..."
+          ></textarea>
+        </div>
+
+        <div class="modal-actions">
+          <button type="button" id="admin-decision-cancel" class="btn btn-secondary btn-sm">Batal</button>
+          <button type="submit" id="admin-decision-submit" class="btn btn-primary btn-sm">Simpan Keputusan</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal Konfirmasi Hapus Laporan Admin -->
+  <div id="delete-laporan-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="delete-laporan-title">
+    <div class="modal-box">
+      <h2 id="delete-laporan-title" class="modal-title">Hapus Laporan?</h2>
+      <p id="delete-laporan-desc" class="modal-desc"></p>
       <div class="modal-actions">
-        <button type="button" id="modal-cancel-btn" class="btn btn-secondary btn-sm">Cancel</button>
-        <button type="button" id="modal-confirm-btn" class="btn btn-primary btn-sm">Buat Claim</button>
+        <button type="button" id="delete-laporan-cancel" class="btn btn-secondary btn-sm">Batal</button>
+        <button type="button" id="delete-laporan-confirm" class="btn btn-primary btn-sm">Hapus</button>
       </div>
     </div>
   </div>

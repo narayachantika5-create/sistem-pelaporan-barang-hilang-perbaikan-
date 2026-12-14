@@ -433,16 +433,22 @@ export function createDeleteLaporanController({ modalEl, onSuccess }) {
   const confirmBtn = modalEl.querySelector('#delete-laporan-confirm');
 
   let targetLaporanId = null;
+  let deleteMode = 'admin';
 
   function close() {
     targetLaporanId = null;
+    deleteMode = 'admin';
     modalEl.classList.remove('open');
   }
 
-  function open({ laporanId, itemName }) {
+  function open({ laporanId, itemName, mode = 'admin' }) {
     if (!laporanId) return;
     targetLaporanId = laporanId;
-    descEl.textContent = `Laporan "${itemName || 'barang ini'}" akan dihapus dari daftar laporan Admin dan Mahasiswa. Riwayat klaim tetap tersimpan.`;
+    deleteMode = mode;
+    descEl.textContent =
+      mode === 'own'
+        ? `Laporan "${itemName || 'barang ini'}" milik Anda akan dihapus dari daftar laporan.`
+        : `Laporan "${itemName || 'barang ini'}" akan dihapus dari daftar laporan Admin dan Mahasiswa. Riwayat klaim tetap tersimpan.`;
     modalEl.classList.add('open');
   }
 
@@ -454,15 +460,21 @@ export function createDeleteLaporanController({ modalEl, onSuccess }) {
   confirmBtn.addEventListener('click', async () => {
     if (!targetLaporanId) return;
 
+    const rpcName = deleteMode === 'own' ? 'hapus_laporan_sendiri' : 'hapus_laporan_admin';
     setButtonLoading(confirmBtn, true, 'Menghapus...');
     try {
-      const { error } = await supabase.rpc('hapus_laporan_admin', {
+      const { error } = await supabase.rpc(rpcName, {
         p_laporan_id: targetLaporanId
       });
 
       if (error) throw error;
 
-      showToast('Laporan berhasil dihapus. Riwayat klaim tetap tersimpan.', 'success');
+      showToast(
+        deleteMode === 'own'
+          ? 'Laporan Anda berhasil dihapus.'
+          : 'Laporan berhasil dihapus. Riwayat klaim tetap tersimpan.',
+        'success'
+      );
       close();
       await onSuccess();
     } catch (err) {

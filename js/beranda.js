@@ -213,7 +213,11 @@ function updateStats(list) {
 
 function buildStudentClaimButton(item, isOwnReport, latestClaim) {
   if (isOwnReport) {
-    return `<button type="button" class="btn btn-outline btn-sm" disabled>Laporan Anda</button>`;
+    const deleteOwnBtn =
+      item.status === 'belum_diclaim'
+        ? `<button type="button" class="btn btn-secondary btn-sm btn-delete-own-laporan" data-id="${escapeHTML(item.id)}">Hapus</button>`
+        : '';
+    return `<button type="button" class="btn btn-outline btn-sm" disabled>Laporan Anda</button>${deleteOwnBtn}`;
   }
   if (item.status === 'diclaim') {
     return `<button type="button" class="btn btn-outline btn-sm" disabled>Sudah Diclaim</button>`;
@@ -277,9 +281,7 @@ function renderDaftarLaporan() {
         if (pendingCount > 0) {
           claimBtnHtml += `<button type="button" class="btn btn-accent btn-sm btn-goto-riwayat">Tinjau Claim (${pendingCount})</button>`;
         }
-        if (item.status === 'diclaim') {
-          claimBtnHtml += `<button type="button" class="btn btn-secondary btn-sm btn-delete-laporan" data-id="${escapeHTML(item.id)}">Hapus</button>`;
-        }
+        claimBtnHtml += `<button type="button" class="btn btn-secondary btn-sm btn-delete-laporan" data-id="${escapeHTML(item.id)}">Hapus</button>`;
       }
 
       return `
@@ -362,7 +364,21 @@ function renderDaftarLaporan() {
       if (target) {
         deleteLaporanController.open({
           laporanId: target.id,
-          itemName: target.barang?.nama_barang || 'Tanpa Nama'
+          itemName: target.barang?.nama_barang || 'Tanpa Nama',
+          mode: 'admin'
+        });
+      }
+    });
+  });
+
+  contentArea.querySelectorAll('.btn-delete-own-laporan').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const target = cachedLaporan.find((l) => l.id === btn.dataset.id);
+      if (target) {
+        deleteLaporanController.open({
+          laporanId: target.id,
+          itemName: target.barang?.nama_barang || 'Tanpa Nama',
+          mode: 'own'
         });
       }
     });

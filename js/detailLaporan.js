@@ -24,6 +24,7 @@ let currentClaimAction = { mode: 'create', existingClaim: null };
 let claimFormController = null;
 let adminDecisionController = null;
 let deleteLaporanController = null;
+let deleteLaporanMode = 'admin';
 
 const detailContainer = document.getElementById('detail-container');
 const userClaimSection = document.getElementById('user-claim-section');
@@ -89,7 +90,8 @@ async function init() {
       if (!currentLaporan) return;
       deleteLaporanController.open({
         laporanId: currentLaporan.id,
-        itemName: currentLaporan.barang?.nama_barang || 'Tanpa Nama'
+        itemName: currentLaporan.barang?.nama_barang || 'Tanpa Nama',
+        mode: deleteLaporanMode
       });
     });
   }
@@ -124,8 +126,10 @@ async function loadDetail(laporanId) {
 
   currentLaporan = data;
   if (detailDeleteBtn) {
-    const canAdminDelete = currentProfile.tipe_user === 'admin' && data.status === 'diclaim';
-    detailDeleteBtn.style.display = canAdminDelete ? 'inline-flex' : 'none';
+    const canAdminDelete = currentProfile.tipe_user === 'admin';
+    const canOwnerDelete = data.id_pelapor === currentProfile.nim && data.status === 'belum_diclaim';
+    deleteLaporanMode = canAdminDelete ? 'admin' : 'own';
+    detailDeleteBtn.style.display = canAdminDelete || canOwnerDelete ? 'inline-flex' : 'none';
   }
   await evaluateClaimButton();
   renderDetail(data);
